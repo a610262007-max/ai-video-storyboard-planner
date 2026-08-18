@@ -679,7 +679,7 @@ footer.foot{
       <div class="grid grid-2">
         <div class="field"><label>開始畫面</label><textarea id="segStart" placeholder="這一段一開始畫面長什麼樣子"></textarea></div>
         <div class="field"><label>結束畫面</label><textarea id="segEnd" placeholder="這一段結束時畫面長什麼樣子"></textarea></div>
-        <div class="field" style="grid-column:1/-1;"><label>本段劇情 <span class="opt">（必填）</span></label><textarea id="segPlot" placeholder="這一段發生了什麼事"></textarea><div class="err-msg">請填寫本段劇情</div></div>
+        <div class="field" data-field="segPlot" style="grid-column:1/-1;"><label>本段劇情 <span class="opt">（必填）</span></label><textarea id="segPlot" placeholder="這一段發生了什麼事"></textarea><div class="err-msg">請填寫本段劇情</div></div>
         <div class="field"><label>出場角色</label><input type="text" id="segCharacters" placeholder="例如：小狐狸、貓頭鷹爺爺"></div>
         <div class="field"><label>指定說話角色</label><input type="text" id="segSpeaker" placeholder="例如：只有小狐狸開口說話"></div>
         <div class="field"><label>角色動作順序</label><textarea id="segActions" placeholder="1. 小狐狸抬頭張望 2. 走向樹洞 3. 探頭往裡看"></textarea></div>
@@ -1098,7 +1098,7 @@ function validate(){
     document.querySelector('[data-card="segment"]').classList.add('open');
     showToast('請先填寫必填欄位（標示紅框處）');
     const firstErr = document.querySelector('.field.has-err');
-    if(firstErr) firstErr.scrollIntoView({behavior:'smooth', block:'center'});
+    if(firstErr && firstErr.scrollIntoView) firstErr.scrollIntoView({behavior:'smooth', block:'center'});
   }
   return ok;
 }
@@ -1381,7 +1381,8 @@ function renderOutput(){
   body.appendChild(makeOutputBlock('8. 影片拆段建議', splitText, {plain:true}));
 
   $('#outputCard').classList.add('open');
-  $('#outputCard').scrollIntoView({behavior:'smooth', block:'start'});
+  const outputCardEl = $('#outputCard');
+  if(outputCardEl && outputCardEl.scrollIntoView) outputCardEl.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
 function makeOutputBlock(title, text, opts){
