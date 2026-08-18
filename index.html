@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>AI 影片分鏡與提示詞產生器</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   設計代幣 Design Tokens
+   底色：暖米白 #FBF7F1 → 卡片白 #FFFFFF
+   文字：暖墨色 #362B27
+   主色：靛藍 #4B5A9E（沖印片/導演感）
+   副色：杏桃橘 #E98A4E（膠卷片標籤感）
+   輔色：柔霧綠 #7C9A82（一致性/通過標記）
+   警示：赭紅 #B5473F（禁止/Negative）
+   顯示字：Noto Serif TC（片名感）
+   內文字：Noto Sans TC
+   數字/時間碼：JetBrains Mono（分鏡秒數，像剪輯軟體時間軸）
+   簽名元素：膠卷片孔（sprocket holes）作為分鏡卡片與時間軸的結構裝飾
+   ============================================================ */
+:root{
+  --bg-0:#FBF7F1;
+  --bg-1:#F3EBDF;
+  --paper:#FFFFFF;
+  --ink:#362B27;
+  --ink-soft:#6B5D57;
+  --ink-faint:#9C8F88;
+  --line:#E7DDD0;
+  --primary:#4B5A9E;
+  --primary-dark:#37417A;
+  --primary-tint:#EEF0FA;
+  --accent:#E98A4E;
+  --accent-dark:#C96C34;
+  --accent-tint:#FDF0E4;
+  --good:#7C9A82;
+  --good-tint:#EEF4EF;
+  --bad:#B5473F;
+  --bad-tint:#FBEDEB;
+  --radius-lg:20px;
+  --radius-md:14px;
+  --radius-sm:9px;
+  --shadow-card:0 2px 4px rgba(54,43,39,0.04), 0 10px 24px -12px rgba(54,43,39,0.14);
+  --shadow-pop:0 8px 30px -8px rgba(54,43,39,0.28);
+  --font-display:'Noto Serif TC', serif;
+  --font-body:'Noto Sans TC', sans-serif;
+  --font-mono:'JetBrains Mono', monospace;
+}
+
+*{box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{
+  margin:0;
+  font-family:var(--font-body);
+  color:var(--ink);
+  background:
+    radial-gradient(1100px 480px at 8% -8%, #FFF7EC 0%, transparent 60%),
+    radial-gradient(900px 460px at 100% 0%, #EEF1FA 0%, transparent 55%),
+    var(--bg-0);
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+}
+@media (prefers-reduced-motion: reduce){
+  *{animation-duration:0.001ms !important; animation-iteration-count:1 !important; transition-duration:0.001ms !important; scroll-behavior:auto !important;}
+}
+
+a{color:inherit;}
+button{font-family:inherit;}
+:focus-visible{outline:3px solid var(--accent); outline-offset:2px; border-radius:4px;}
+
+/* ---------- 頂部片頭 ---------- */
+.hero{
+  position:relative;
+  padding:56px 20px 40px;
+  text-align:center;
+  overflow:hidden;
+}
+.hero::before, .hero::after{
+  content:"";
+  position:absolute;
+  left:0; right:0;
+  height:22px;
+  background-image: radial-gradient(circle, var(--ink) 3.5px, transparent 3.6px);
+  background-size: 34px 22px;
+  background-position: 10px center;
+  opacity:0.08;
+}
+.hero::before{ top:0; }
+.hero::after{ bottom:0; }
+.hero .eyebrow{
+  font-family:var(--font-mono);
+  font-size:12px;
+  letter-spacing:0.18em;
+  color:var(--accent-dark);
+  text-transform:uppercase;
+  margin-bottom:14px;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+}
+.hero .eyebrow::before, .hero .eyebrow::after{
+  content:"";
+  width:26px; height:1px; background:var(--accent-dark); opacity:.6;
+}
+.hero h1{
+  font-family:var(--font-display);
+  font-weight:900;
+  font-size:clamp(28px, 5vw, 44px);
+  margin:0 0 12px;
+  color:var(--primary-dark);
+  letter-spacing:0.02em;
+}
+.hero p{
+  max-width:560px;
+  margin:0 auto;
+  color:var(--ink-soft);
+  font-size:15.5px;
+}
+
+/* ---------- 版面容器 ---------- */
+.wrap{max-width:980px; margin:0 auto; padding:0 18px 100px;}
+
+.toolbar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+  justify-content:center;
+  margin-bottom:28px;
+}
+.btn{
+  border:1px solid var(--line);
+  background:var(--paper);
+  color:var(--ink);
+  padding:10px 16px;
+  border-radius:999px;
+  font-size:13.5px;
+  font-weight:500;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  transition:transform .12s ease, box-shadow .12s ease, background .12s ease;
+  box-shadow:var(--shadow-card);
+}
+.btn:hover{ transform:translateY(-1px); }
+.btn:active{ transform:translateY(0); }
+.btn-primary{
+  background:var(--primary);
+  border-color:var(--primary);
+  color:#fff;
+}
+.btn-primary:hover{ background:var(--primary-dark); }
+.btn-accent{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+}
+.btn-accent:hover{ background:var(--accent-dark); }
+.btn-ghost{ background:transparent; box-shadow:none; }
+.btn-danger{ color:var(--bad); border-color:#EBD3D0;}
+.btn-sm{ padding:6px 11px; font-size:12.5px; border-radius:8px; }
+.btn:disabled{ opacity:.45; cursor:not-allowed; transform:none; }
+
+/* ---------- 卡片區塊 ---------- */
+.card{
+  background:var(--paper);
+  border:1px solid var(--line);
+  border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-card);
+  margin-bottom:22px;
+  overflow:hidden;
+}
+.card-head{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:20px 22px;
+  cursor:pointer;
+  user-select:none;
+  border-bottom:1px solid transparent;
+}
+.card.open .card-head{ border-bottom-color:var(--line); }
+.card-num{
+  font-family:var(--font-mono);
+  font-size:12px;
+  font-weight:600;
+  color:var(--primary);
+  background:var(--primary-tint);
+  border-radius:8px;
+  padding:4px 8px;
+  min-width:26px;
+  text-align:center;
+}
+.card-head h2{
+  font-family:var(--font-display);
+  font-size:19px;
+  margin:0;
+  flex:1;
+  color:var(--ink);
+}
+.card-head .sub{
+  font-size:12.5px;
+  color:var(--ink-faint);
+  display:block;
+  margin-top:2px;
+  font-weight:400;
+  font-family:var(--font-body);
+}
+.chev{
+  width:20px; height:20px;
+  flex-shrink:0;
+  transition:transform .2s ease;
+  color:var(--ink-faint);
+}
+.card.open .chev{ transform:rotate(180deg); }
+.card-body{
+  padding:0 22px 24px;
+  display:none;
+}
+.card.open .card-body{ display:block; }
+
+/* ---------- 表單元件 ---------- */
+.grid{ display:grid; gap:16px; }
+.grid-2{ grid-template-columns:repeat(2, 1fr); }
+.grid-3{ grid-template-columns:repeat(3, 1fr); }
+.grid-4{ grid-template-columns:repeat(4, 1fr); }
+@media (max-width:700px){
+  .grid-2, .grid-3, .grid-4{ grid-template-columns:1fr; }
+}
+.field label{
+  display:block;
+  font-size:13px;
+  font-weight:700;
+  color:var(--ink-soft);
+  margin-bottom:6px;
+}
+.field label .opt{ font-weight:400; color:var(--ink-faint); }
+.field input[type=text], .field input[type=number], .field select, .field textarea{
+  width:100%;
+  border:1.5px solid var(--line);
+  background:#FFFDFB;
+  border-radius:var(--radius-sm);
+  padding:10px 12px;
+  font-size:14px;
+  font-family:inherit;
+  color:var(--ink);
+  transition:border-color .15s ease, box-shadow .15s ease;
+}
+.field input:focus, .field select:focus, .field textarea:focus{
+  border-color:var(--primary);
+  box-shadow:0 0 0 3px var(--primary-tint);
+  outline:none;
+}
+.field input.invalid, .field select.invalid, .field textarea.invalid{
+  border-color:var(--bad);
+  box-shadow:0 0 0 3px var(--bad-tint);
+}
+.field textarea{ min-height:72px; resize:vertical; }
+.err-msg{ font-size:12px; color:var(--bad); margin-top:5px; display:none; }
+.field.has-err .err-msg{ display:block; }
+.field-help{ font-size:11.5px; color:var(--ink-faint); margin-top:5px; }
+
+.chip-select{ display:flex; gap:8px; flex-wrap:wrap; }
+.chip-select input{ display:none; }
+.chip-select span{
+  border:1.5px solid var(--line);
+  padding:8px 14px;
+  border-radius:999px;
+  font-size:13px;
+  cursor:pointer;
+  color:var(--ink-soft);
+  transition:all .15s ease;
+}
+.chip-select input:checked + span{
+  background:var(--primary);
+  border-color:var(--primary);
+  color:#fff;
+}
+
+/* ---------- 一致性勾選 ---------- */
+.check-grid{
+  display:grid;
+  grid-template-columns:repeat(2, 1fr);
+  gap:10px 16px;
+}
+@media (max-width:600px){ .check-grid{ grid-template-columns:1fr; } }
+.check-item{
+  display:flex;
+  align-items:flex-start;
+  gap:9px;
+  padding:9px 10px;
+  border-radius:10px;
+  cursor:pointer;
+  transition:background .12s ease;
+}
+.check-item:hover{ background:var(--bg-1); }
+.check-item input{ margin-top:3px; width:16px; height:16px; accent-color:var(--good);}
+.check-item span{ font-size:13.5px; color:var(--ink); }
+.custom-limits{ margin-top:14px; }
+.custom-limit-row{ display:flex; gap:8px; margin-bottom:8px; }
+.custom-limit-row input{ flex:1; }
+.tag-list{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.tag{
+  background:var(--bad-tint);
+  color:var(--bad);
+  font-size:12.5px;
+  padding:5px 10px;
+  border-radius:999px;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+}
+.tag button{
+  background:none; border:none; color:var(--bad); cursor:pointer;
+  font-size:14px; line-height:1; padding:0;
+}
+
+/* ---------- 圖片上傳 ---------- */
+.upload-box{
+  border:2px dashed var(--line);
+  border-radius:var(--radius-md);
+  padding:18px;
+  text-align:center;
+  background:var(--bg-1);
+  cursor:pointer;
+  transition:border-color .15s ease, background .15s ease;
+}
+.upload-box:hover{ border-color:var(--primary); background:var(--primary-tint); }
+.upload-box input{ display:none; }
+.upload-box .ico{ font-size:22px; display:block; margin-bottom:6px; }
+.upload-box .txt{ font-size:12.5px; color:var(--ink-soft); }
+.thumbs{ display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; }
+.thumb{
+  position:relative;
+  width:84px; height:84px;
+  border-radius:10px;
+  overflow:hidden;
+  border:2px solid var(--paper);
+  outline:1px solid var(--line);
+  background:#fff;
+}
+.thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+.thumb .rm{
+  position:absolute; top:2px; right:2px;
+  width:20px; height:20px;
+  border-radius:50%;
+  border:none;
+  background:rgba(54,43,39,0.7);
+  color:#fff;
+  font-size:12px;
+  cursor:pointer;
+  line-height:1;
+}
+.thumb .name{
+  position:absolute; bottom:0; left:0; right:0;
+  background:rgba(54,43,39,0.65);
+  color:#fff;
+  font-size:9.5px;
+  padding:2px 4px;
+  text-align:center;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+
+/* ---------- 分鏡卡片（膠卷片格風格）---------- */
+.storyboard-list{ display:flex; flex-direction:column; gap:16px; }
+.frame-card{
+  position:relative;
+  border:1.5px solid var(--line);
+  border-radius:var(--radius-md);
+  background:linear-gradient(180deg,#FFFDFB, #FFFAF4);
+  padding:16px 18px 18px 34px;
+}
+.frame-card::before, .frame-card::after{
+  content:"";
+  position:absolute;
+  left:10px; top:0; bottom:0;
+  width:10px;
+  background-image: radial-gradient(circle, var(--bg-1) 2.6px, transparent 2.7px);
+  background-size: 10px 16px;
+  border-right:1px dashed var(--line);
+}
+.frame-card::after{ display:none; }
+.frame-head{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  margin-bottom:12px;
+  flex-wrap:wrap;
+}
+.frame-badge{
+  font-family:var(--font-mono);
+  background:var(--accent);
+  color:#fff;
+  font-weight:700;
+  font-size:13px;
+  padding:4px 10px;
+  border-radius:8px;
+}
+.frame-time{
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  color:var(--ink-soft);
+  background:var(--bg-1);
+  padding:4px 8px;
+  border-radius:8px;
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.frame-time input{
+  width:48px;
+  border:none;
+  background:transparent;
+  font-family:var(--font-mono);
+  font-size:12.5px;
+  text-align:center;
+  color:var(--ink);
+}
+.frame-actions{ margin-left:auto; display:flex; gap:6px; }
+.icon-btn{
+  width:30px; height:30px;
+  border-radius:8px;
+  border:1px solid var(--line);
+  background:#fff;
+  cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  color:var(--ink-soft);
+  font-size:13px;
+}
+.icon-btn:hover{ background:var(--bg-1); }
+.icon-btn.danger:hover{ background:var(--bad-tint); color:var(--bad); border-color:#EBD3D0;}
+
+/* ---------- 輸出結果 ---------- */
+.output-block{
+  margin-bottom:18px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-md);
+  overflow:hidden;
+}
+.output-block .ob-head{
+  display:flex; align-items:center; gap:10px;
+  padding:12px 16px;
+  background:var(--bg-1);
+}
+.output-block .ob-head h3{
+  margin:0; font-size:14.5px; font-family:var(--font-display); flex:1;
+}
+.output-block pre{
+  margin:0;
+  padding:16px;
+  white-space:pre-wrap;
+  word-break:break-word;
+  font-family:var(--font-mono);
+  font-size:12.8px;
+  color:var(--ink);
+  background:#FFFDFB;
+  max-height:340px;
+  overflow:auto;
+  line-height:1.7;
+}
+.output-block.neg .ob-head{ background:var(--bad-tint); }
+.output-block.neg pre{ color:#7A332D; }
+.output-block.good .ob-head{ background:var(--good-tint); }
+.copied-flag{
+  font-size:11.5px; color:var(--good); font-weight:700; opacity:0; transition:opacity .2s ease;
+}
+.copied-flag.show{ opacity:1; }
+
+.timeline-track{
+  display:flex; overflow-x:auto; gap:2px; padding:14px 16px; background:#FFFDFB;
+}
+.timeline-seg{
+  flex:0 0 auto;
+  min-width:96px;
+  background:var(--primary-tint);
+  border:1px solid var(--primary);
+  border-radius:8px;
+  padding:8px 10px;
+  font-size:11.5px;
+}
+.timeline-seg b{ display:block; font-family:var(--font-mono); color:var(--primary-dark); font-size:12px; margin-bottom:3px;}
+.timeline-seg .t{ color:var(--ink-soft); font-family:var(--font-mono); font-size:10.5px; margin-bottom:4px;}
+
+.checklist{ list-style:none; margin:0; padding:16px; }
+.checklist li{
+  display:flex; gap:8px; align-items:flex-start;
+  font-size:13px; padding:6px 0; border-bottom:1px dashed var(--line);
+}
+.checklist li:last-child{ border-bottom:none; }
+.checklist li.ok::before{ content:"✓"; color:var(--good); font-weight:700; }
+.checklist li.warn::before{ content:"!"; color:var(--accent-dark); font-weight:700; }
+
+.empty-hint{
+  text-align:center;
+  padding:30px 16px;
+  color:var(--ink-faint);
+  font-size:13.5px;
+}
+
+.toast{
+  position:fixed;
+  left:50%; bottom:26px;
+  transform:translateX(-50%) translateY(20px);
+  background:var(--ink);
+  color:#fff;
+  padding:12px 20px;
+  border-radius:999px;
+  font-size:13px;
+  box-shadow:var(--shadow-pop);
+  opacity:0;
+  pointer-events:none;
+  transition:opacity .25s ease, transform .25s ease;
+  z-index:200;
+}
+.toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+.section-note{
+  font-size:12.5px; color:var(--ink-faint); margin:-4px 0 16px;
+}
+
+footer.foot{
+  text-align:center;
+  color:var(--ink-faint);
+  font-size:12px;
+  padding:30px 20px 10px;
+}
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <span class="eyebrow">STORYBOARD &amp; PROMPT STUDIO</span>
+  <h1>AI 影片分鏡與提示詞產生器</h1>
+  <p>整理角色、劇情與鏡頭需求，快速產生連貫的 AI 影片提示詞。</p>
+</div>
+
+<div class="wrap">
+
+  <div class="toolbar">
+    <button class="btn" id="btnLoadSample">📦 載入範例</button>
+    <button class="btn" id="btnLoadLast">🔁 讀取上次內容</button>
+    <button class="btn" id="btnSaveNow">💾 儲存目前內容</button>
+    <button class="btn" id="btnExportTxt">⬇️ 匯出文字檔</button>
+    <button class="btn btn-danger" id="btnClearAll">🗑️ 清除全部資料</button>
+  </div>
+
+  <!-- 一、影片基本資料 -->
+  <section class="card open" data-card="basic">
+    <div class="card-head">
+      <span class="card-num">01</span>
+      <div style="flex:1">
+        <h2>影片基本資料</h2>
+        <span class="sub">這支影片的基本設定</span>
+      </div>
+      <svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="card-body">
+      <div class="grid grid-2">
+        <div class="field" data-field="videoName">
+          <label>影片名稱 <span class="opt">（必填）</span></label>
+          <input type="text" id="videoName" placeholder="例如：森林小狐狸的冒險">
+          <div class="err-msg">請填寫影片名稱</div>
+        </div>
+        <div class="field" data-field="videoPurpose">
+          <label>影片用途</label>
+          <select id="videoPurpose">
+            <option value="">請選擇</option>
+            <option>社群短影音</option>
+            <option>故事 / 動畫短片</option>
+            <option>教學影片</option>
+            <option>廣告 / 宣傳</option>
+            <option>其他</option>
+          </select>
+        </div>
+        <div class="field" data-field="aiTool">
+          <label>使用的 AI 影片工具</label>
+          <select id="aiTool">
+            <option value="">請選擇</option>
+            <option>Google Vids</option>
+            <option>Veo</option>
+            <option>即夢</option>
+            <option>Seedance</option>
+            <option>Pika</option>
+            <option>其他</option>
+          </select>
+        </div>
+        <div class="field" data-field="ratio">
+          <label>畫面比例</label>
+          <div class="chip-select" id="ratioChips">
+            <label><input type="radio" name="ratio" value="16:9" checked><span>16:9 橫向</span></label>
+            <label><input type="radio" name="ratio" value="9:16"><span>9:16 直向</span></label>
+            <label><input type="radio" name="ratio" value="1:1"><span>1:1 方形</span></label>
+          </div>
+        </div>
+        <div class="field" data-field="duration">
+          <label>預計影片長度（秒）</label>
+          <input type="number" id="duration" min="1" placeholder="例如：30">
+        </div>
+        <div class="field" data-field="style">
+          <label>畫面風格</label>
+          <input type="text" id="style" placeholder="例如：溫暖手繪水彩、日系賽璐璐動畫、寫實電影感">
+        </div>
+        <div class="field" data-field="theme" style="grid-column:1/-1;">
+          <label>影片主題 <span class="opt">（必填）</span></label>
+          <textarea id="theme" placeholder="用一兩句話描述這支影片在講什麼"></textarea>
+          <div class="err-msg">請填寫影片主題</div>
+        </div>
+        <div class="field" data-field="audience" style="grid-column:1/-1;">
+          <label>目標觀眾</label>
+          <input type="text" id="audience" placeholder="例如：親子家庭、國小學童、品牌社群粉絲">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 二、參考素材 -->
+  <section class="card" data-card="refs">
+    <div class="card-head">
+      <span class="card-num">02</span>
+      <div style="flex:1">
+        <h2>參考素材</h2>
+        <span class="sub">上傳角色與場景的參考圖片（僅在瀏覽器中預覽，不會上傳伺服器）</span>
+      </div>
+      <svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="card-body">
+      <div class="grid grid-3">
+        <div class="field">
+          <label>角色參考圖片</label>
+          <label class="upload-box">
+            <input type="file" id="uploadChar" accept="image/*" multiple>
+            <span class="ico">🧑‍🎨</span>
+            <span class="txt">點此選擇圖片<br>可多選</span>
+          </label>
+          <div class="thumbs" id="thumbsChar"></div>
+        </div>
+        <div class="field">
+          <label>場景參考圖片</label>
+          <label class="upload-box">
+            <input type="file" id="uploadScene" accept="image/*" multiple>
+            <span class="ico">🏞️</span>
+            <span class="txt">點此選擇圖片<br>可多選</span>
+          </label>
+          <div class="thumbs" id="thumbsScene"></div>
+        </div>
+        <div class="field">
+          <label>上一段影片的最後一幀</label>
+          <label class="upload-box">
+            <input type="file" id="uploadLast" accept="image/*">
+            <span class="ico">🎞️</span>
+            <span class="txt">用於銜接下一段<br>只需 1 張</span>
+          </label>
+          <div class="thumbs" id="thumbsLast"></div>
+        </div>
+      </div>
+      <div class="field" style="margin-top:18px;">
+        <label>角色外觀與不可改變的特徵</label>
+        <textarea id="charFeatures" placeholder="例如：紅色圍巾、綠色眼睛、左耳有缺角、身高約120公分——這些內容會自動加入提示詞，確保每一段都畫得一樣"></textarea>
+        <div class="field-help">這段文字會被寫入每一段的提示詞中，幫助角色維持一致外觀。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 三、本段影片內容 -->
+  <section class="card" data-card="segment">
+    <div class="card-head">
+      <span class="card-num">03</span>
+      <div style="flex:1">
+        <h2>本段影片內容</h2>
+        <span class="sub">目前這一段影片要拍什麼</span>
+      </div>
+      <svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="card-body">
+      <div class="grid grid-2">
+        <div class="field"><label>開始畫面</label><textarea id="segStart" placeholder="這一段一開始畫面長什麼樣子"></textarea></div>
+        <div class="field"><label>結束畫面</label><textarea id="segEnd" placeholder="這一段結束時畫面長什麼樣子"></textarea></div>
+        <div class="field" style="grid-column:1/-1;"><label>本段劇情 <span class="opt">（必填）</span></label><textarea id="segPlot" placeholder="這一段發生了什麼事"></textarea><div class="err-msg">請填寫本段劇情</div></div>
+        <div class="field"><label>出場角色</label><input type="text" id="segCharacters" placeholder="例如：小狐狸、貓頭鷹爺爺"></div>
+        <div class="field"><label>指定說話角色</label><input type="text" id="segSpeaker" placeholder="例如：只有小狐狸開口說話"></div>
+        <div class="field"><label>角色動作順序</label><textarea id="segActions" placeholder="1. 小狐狸抬頭張望 2. 走向樹洞 3. 探頭往裡看"></textarea></div>
+        <div class="field"><label>角色表情</label><textarea id="segExpressions" placeholder="例如：好奇睜大眼睛 → 微笑"></textarea></div>
+        <div class="field" style="grid-column:1/-1;"><label>台詞或旁白</label><textarea id="segDialogue" placeholder="輸入台詞或旁白內容"></textarea></div>
+        <div class="field"><label>鏡頭方式</label><input type="text" id="segCamera" placeholder="例如：緩慢推近、固定鏡頭、跟拍"></div>
+        <div class="field"><label>必須保留的場景物件</label><input type="text" id="segKeepObjects" placeholder="例如：桌上的燈籠必須一直存在"></div>
+        <div class="field" style="grid-column:1/-1;"><label>絕對不能出現的內容</label><textarea id="segForbidden" placeholder="例如：不能出現其他動物、不能出現文字"></textarea></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 四、一致性設定 -->
+  <section class="card" data-card="consistency">
+    <div class="card-head">
+      <span class="card-num">04</span>
+      <div style="flex:1">
+        <h2>一致性設定</h2>
+        <span class="sub">勾選需要限制 AI 產生的內容</span>
+      </div>
+      <svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="card-body">
+      <div class="check-grid" id="consistencyGrid"></div>
+      <div class="custom-limits">
+        <label style="display:block;font-size:13px;font-weight:700;color:var(--ink-soft);margin-bottom:6px;">自行新增其他限制</label>
+        <div class="custom-limit-row">
+          <input type="text" id="customLimitInput" placeholder="例如：畫面不能出現手機">
+          <button class="btn btn-sm" id="addCustomLimit">➕ 新增</button>
+        </div>
+        <div class="tag-list" id="customLimitTags"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 五、分鏡規劃 -->
+  <section class="card" data-card="storyboard">
+    <div class="card-head">
+      <span class="card-num">05</span>
+      <div style="flex:1">
+        <h2>分鏡規劃</h2>
+        <span class="sub">把整段影片拆成一個個鏡頭，每個時段建議只安排一個主要動作</span>
+      </div>
+      <svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="card-body">
+      <div class="storyboard-list" id="storyboardList"></div>
+      <div style="margin-top:14px;">
+        <button class="btn btn-primary" id="addFrame">➕ 新增分鏡</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 產生按鈕 -->
+  <div style="text-align:center; margin:34px 0;">
+    <button class="btn btn-accent" id="btnGenerate" style="padding:15px 34px; font-size:15.5px; font-weight:700;">🎬 產生影片規劃</button>
+  </div>
+
+  <!-- 六、結果輸出區 -->
+  <section class="card open" data-card="output" id="outputCard">
+    <div class="card-head">
+      <span class="card-num">06</span>
+      <div style="flex:1">
+        <h2>結果輸出</h2>
+        <span class="sub">按下「產生影片規劃」後，整理結果會顯示在這裡</span>
+      </div>
+      <svg class="chev" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="card-body" id="outputBody">
+      <div class="empty-hint">尚未產生內容，請填寫上方表單後按「產生影片規劃」。</div>
+    </div>
+  </section>
+
+</div>
+
+<footer class="foot">所有資料僅儲存於你目前使用的瀏覽器中，不會上傳到任何伺服器。</footer>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+"use strict";
+
+/* ============================================================
+   常數與資料模型
+   ============================================================ */
+const STORAGE_KEY = "aiVideoPlanner.v1";
+
+const CONSISTENCY_OPTIONS = [
+  {key:"appearance", label:"維持角色外觀一致"},
+  {key:"outfit", label:"維持服裝及顏色一致"},
+  {key:"height", label:"維持角色身高比例"},
+  {key:"sceneLayout", label:"維持場景與物件位置"},
+  {key:"noNewChar", label:"不新增人物或動物"},
+  {key:"noExtraLimbs", label:"不增加角色手腳"},
+  {key:"noPunctuation", label:"不出現問號或驚嘆號"},
+  {key:"noSubtitle", label:"不出現字幕或對話框"},
+  {key:"noWatermark", label:"不出現浮水印"},
+  {key:"noVanish", label:"不讓角色突然消失"},
+  {key:"noOverlap", label:"不讓人物重疊或融合"},
+  {key:"onlySpeakerMouth", label:"只讓指定角色動嘴"},
+  {key:"noDeformedHands", label:"避免多餘手指及肢體變形"},
+  {key:"noFlicker", label:"避免背景閃爍或跳動"},
+];
+
+function defaultState(){
+  return {
+    basic:{ videoName:"", videoPurpose:"", aiTool:"", ratio:"16:9", duration:"", style:"", theme:"", audience:"" },
+    refs:{ charImages:[], sceneImages:[], lastFrame:null, charFeatures:"" },
+    segment:{ start:"", plot:"", end:"", characters:"", actions:"", expressions:"", dialogue:"", speaker:"", camera:"", keepObjects:"", forbidden:"" },
+    consistency:{ checked:{}, custom:[] },
+    storyboard:[]
+  };
+}
+
+let state = defaultState();
+let frameSeq = 1;
+
+/* ============================================================
+   工具函式
+   ============================================================ */
+function $(sel, root){ return (root||document).querySelector(sel); }
+function $all(sel, root){ return Array.from((root||document).querySelectorAll(sel)); }
+function uid(){ return 'f' + (frameSeq++) + '_' + Math.random().toString(36).slice(2,7); }
+
+function showToast(msg){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(showToast._tm);
+  showToast._tm = setTimeout(()=> t.classList.remove('show'), 2200);
+}
+
+function fileToDataUrl(file){
+  return new Promise((resolve, reject)=>{
+    const r = new FileReader();
+    r.onload = ()=> resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+/* ============================================================
+   卡片摺疊 accordion
+   ============================================================ */
+$all('.card').forEach(card=>{
+  const head = $('.card-head', card);
+  head.addEventListener('click', ()=>{
+    card.classList.toggle('open');
+  });
+});
+
+/* ============================================================
+   一、基本資料 綁定
+   ============================================================ */
+const basicFields = ['videoName','videoPurpose','aiTool','duration','style','theme','audience'];
+basicFields.forEach(id=>{
+  $('#'+id).addEventListener('input', ()=>{ state.basic[id] = $('#'+id).value; clearFieldError(id); });
+  $('#'+id).addEventListener('change', ()=>{ state.basic[id] = $('#'+id).value; });
+});
+$all('input[name=ratio]').forEach(r=>{
+  r.addEventListener('change', ()=>{ state.basic.ratio = r.value; });
+});
+
+function clearFieldError(id){
+  const f = document.querySelector(`[data-field="${id}"]`);
+  if(f) f.classList.remove('has-err');
+  const el = document.getElementById(id);
+  if(el) el.classList.remove('invalid');
+}
+
+/* ============================================================
+   二、參考素材 綁定
+   ============================================================ */
+function renderThumbs(containerId, list, onRemove){
+  const box = $('#'+containerId);
+  box.innerHTML = '';
+  list.forEach((item, idx)=>{
+    const div = document.createElement('div');
+    div.className = 'thumb';
+    div.innerHTML = `<img src="${item.dataUrl}" alt="${item.name||'預覽圖'}">
+      <span class="name">${item.name||''}</span>
+      <button class="rm" title="移除" type="button">✕</button>`;
+    $('.rm', div).addEventListener('click', ()=>{ onRemove(idx); });
+    box.appendChild(div);
+  });
+}
+
+function refreshRefsUI(){
+  renderThumbs('thumbsChar', state.refs.charImages, (idx)=>{
+    state.refs.charImages.splice(idx,1); refreshRefsUI();
+  });
+  renderThumbs('thumbsScene', state.refs.sceneImages, (idx)=>{
+    state.refs.sceneImages.splice(idx,1); refreshRefsUI();
+  });
+  renderThumbs('thumbsLast', state.refs.lastFrame ? [state.refs.lastFrame] : [], ()=>{
+    state.refs.lastFrame = null; refreshRefsUI();
+  });
+}
+
+$('#uploadChar').addEventListener('change', async (e)=>{
+  for(const file of Array.from(e.target.files)){
+    const dataUrl = await fileToDataUrl(file);
+    state.refs.charImages.push({name:file.name, dataUrl});
+  }
+  e.target.value = '';
+  refreshRefsUI();
+});
+$('#uploadScene').addEventListener('change', async (e)=>{
+  for(const file of Array.from(e.target.files)){
+    const dataUrl = await fileToDataUrl(file);
+    state.refs.sceneImages.push({name:file.name, dataUrl});
+  }
+  e.target.value = '';
+  refreshRefsUI();
+});
+$('#uploadLast').addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  if(file){
+    const dataUrl = await fileToDataUrl(file);
+    state.refs.lastFrame = {name:file.name, dataUrl};
+  }
+  e.target.value = '';
+  refreshRefsUI();
+});
+$('#charFeatures').addEventListener('input', ()=>{ state.refs.charFeatures = $('#charFeatures').value; });
+
+/* ============================================================
+   三、本段影片內容 綁定
+   ============================================================ */
+const segMap = {
+  segStart:'start', segPlot:'plot', segEnd:'end', segCharacters:'characters',
+  segActions:'actions', segExpressions:'expressions', segDialogue:'dialogue',
+  segSpeaker:'speaker', segCamera:'camera', segKeepObjects:'keepObjects', segForbidden:'forbidden'
+};
+Object.keys(segMap).forEach(id=>{
+  $('#'+id).addEventListener('input', ()=>{
+    state.segment[segMap[id]] = $('#'+id).value;
+    clearFieldError(id);
+  });
+});
+
+/* ============================================================
+   四、一致性設定
+   ============================================================ */
+function renderConsistencyGrid(){
+  const grid = $('#consistencyGrid');
+  grid.innerHTML = '';
+  CONSISTENCY_OPTIONS.forEach(opt=>{
+    const label = document.createElement('label');
+    label.className = 'check-item';
+    label.innerHTML = `<input type="checkbox" data-key="${opt.key}"><span>${opt.label}</span>`;
+    const input = $('input', label);
+    input.checked = !!state.consistency.checked[opt.key];
+    input.addEventListener('change', ()=>{
+      state.consistency.checked[opt.key] = input.checked;
+    });
+    grid.appendChild(label);
+  });
+}
+renderConsistencyGrid();
+
+function renderCustomLimits(){
+  const box = $('#customLimitTags');
+  box.innerHTML = '';
+  state.consistency.custom.forEach((txt, idx)=>{
+    const tag = document.createElement('span');
+    tag.className = 'tag';
+    tag.innerHTML = `<span>${escapeHtml(txt)}</span><button type="button">✕</button>`;
+    $('button', tag).addEventListener('click', ()=>{
+      state.consistency.custom.splice(idx,1);
+      renderCustomLimits();
+    });
+    box.appendChild(tag);
+  });
+}
+$('#addCustomLimit').addEventListener('click', ()=>{
+  const input = $('#customLimitInput');
+  const v = input.value.trim();
+  if(!v) return;
+  state.consistency.custom.push(v);
+  input.value = '';
+  renderCustomLimits();
+});
+$('#customLimitInput').addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter'){ e.preventDefault(); $('#addCustomLimit').click(); }
+});
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ============================================================
+   五、分鏡規劃
+   ============================================================ */
+function newFrame(){
+  return {
+    id: uid(),
+    startSec:'', endSec:'',
+    content:'', action:'', expression:'', dialogue:'', camera:'',
+    firstFrame:'', lastFrame:''
+  };
+}
+
+function renderStoryboard(){
+  const list = $('#storyboardList');
+  list.innerHTML = '';
+  if(state.storyboard.length === 0){
+    list.innerHTML = '<div class="empty-hint">尚未新增任何分鏡，按下方「新增分鏡」開始規劃。</div>';
+    return;
+  }
+  state.storyboard.forEach((frame, idx)=>{
+    const card = document.createElement('div');
+    card.className = 'frame-card';
+    card.innerHTML = `
+      <div class="frame-head">
+        <span class="frame-badge">分鏡 ${idx+1}</span>
+        <span class="frame-time">起
+          <input type="number" min="0" class="in-start" value="${frame.startSec}" placeholder="0"> 秒 →
+          <input type="number" min="0" class="in-end" value="${frame.endSec}" placeholder="0"> 秒
+        </span>
+        <div class="frame-actions">
+          <button class="icon-btn up" title="上移" type="button">↑</button>
+          <button class="icon-btn down" title="下移" type="button">↓</button>
+          <button class="icon-btn danger del" title="刪除" type="button">🗑</button>
+        </div>
+      </div>
+      <div class="grid grid-2">
+        <div class="field" style="grid-column:1/-1;">
+          <label>畫面內容</label>
+          <textarea class="in-content" placeholder="這個鏡頭畫面裡發生什麼事">${frame.content}</textarea>
+        </div>
+        <div class="field"><label>角色動作</label><textarea class="in-action" placeholder="角色做了什麼動作">${frame.action}</textarea></div>
+        <div class="field"><label>角色表情</label><textarea class="in-expression" placeholder="角色的表情變化">${frame.expression}</textarea></div>
+        <div class="field" style="grid-column:1/-1;"><label>台詞</label><input type="text" class="in-dialogue" value="${escapeHtml(frame.dialogue)}" placeholder="這個鏡頭的台詞（沒有可留空）"></div>
+        <div class="field"><label>鏡頭運動</label><input type="text" class="in-camera" value="${escapeHtml(frame.camera)}" placeholder="例如：緩慢拉近、平移、固定"></div>
+        <div class="field"></div>
+        <div class="field"><label>首幀狀態</label><textarea class="in-firstframe" placeholder="這個鏡頭剛開始的畫面狀態">${frame.firstFrame}</textarea></div>
+        <div class="field"><label>尾幀狀態</label><textarea class="in-lastframe" placeholder="這個鏡頭結束時的畫面狀態">${frame.lastFrame}</textarea></div>
+      </div>
+    `;
+    // bind
+    const bind = (sel, key, isNum)=>{
+      const el = $(sel, card);
+      el.addEventListener('input', ()=>{ frame[key] = isNum ? el.value : el.value; syncOrder(); });
+    };
+    bind('.in-start','startSec');
+    bind('.in-end','endSec');
+    bind('.in-content','content');
+    bind('.in-action','action');
+    bind('.in-expression','expression');
+    bind('.in-dialogue','dialogue');
+    bind('.in-camera','camera');
+    bind('.in-firstframe','firstFrame');
+    bind('.in-lastframe','lastFrame');
+
+    $('.del', card).addEventListener('click', ()=>{
+      state.storyboard.splice(idx,1);
+      renderStoryboard();
+    });
+    $('.up', card).addEventListener('click', ()=>{
+      if(idx === 0) return;
+      [state.storyboard[idx-1], state.storyboard[idx]] = [state.storyboard[idx], state.storyboard[idx-1]];
+      renderStoryboard();
+    });
+    $('.down', card).addEventListener('click', ()=>{
+      if(idx === state.storyboard.length-1) return;
+      [state.storyboard[idx+1], state.storyboard[idx]] = [state.storyboard[idx], state.storyboard[idx+1]];
+      renderStoryboard();
+    });
+    $('.up', card).disabled = (idx === 0);
+    $('.down', card).disabled = (idx === state.storyboard.length-1);
+
+    list.appendChild(card);
+  });
+}
+function syncOrder(){ /* 秒數/內容即時寫回 state，已於 bind 內處理，此函式保留供未來擴充 */ }
+
+$('#addFrame').addEventListener('click', ()=>{
+  state.storyboard.push(newFrame());
+  renderStoryboard();
+  const card = document.querySelector('[data-card="storyboard"]');
+  card.classList.add('open');
+});
+
+/* ============================================================
+   驗證
+   ============================================================ */
+function validate(){
+  let ok = true;
+  const requiredBasic = [['videoName','videoName'], ['theme','theme']];
+  requiredBasic.forEach(([id])=>{
+    const val = $('#'+id).value.trim();
+    const field = document.querySelector(`[data-field="${id}"]`);
+    if(!val){
+      ok = false;
+      field.classList.add('has-err');
+      $('#'+id).classList.add('invalid');
+    } else {
+      field.classList.remove('has-err');
+      $('#'+id).classList.remove('invalid');
+    }
+  });
+  const plotVal = $('#segPlot').value.trim();
+  const plotField = document.querySelector('[data-field="segPlot"]');
+  if(!plotVal){
+    ok = false;
+    plotField.classList.add('has-err');
+    $('#segPlot').classList.add('invalid');
+  } else {
+    plotField.classList.remove('has-err');
+    $('#segPlot').classList.remove('invalid');
+  }
+  if(!ok){
+    document.querySelector('[data-card="basic"]').classList.add('open');
+    document.querySelector('[data-card="segment"]').classList.add('open');
+    showToast('請先填寫必填欄位（標示紅框處）');
+    const firstErr = document.querySelector('.field.has-err');
+    if(firstErr) firstErr.scrollIntoView({behavior:'smooth', block:'center'});
+  }
+  return ok;
+}
+
+/* ============================================================
+   六、產生輸出內容
+   ============================================================ */
+function joinNonEmpty(arr, sep){
+  return arr.filter(v=> v && String(v).trim()).join(sep || '、');
+}
+
+function buildConsistencyList(){
+  const zhList = [];
+  CONSISTENCY_OPTIONS.forEach(opt=>{
+    if(state.consistency.checked[opt.key]) zhList.push(opt.label);
+  });
+  state.consistency.custom.forEach(c=> zhList.push(c));
+  return zhList;
+}
+
+const EN_MAP = {
+  appearance:"keep character appearance consistent",
+  outfit:"keep outfit and colors consistent",
+  height:"keep character height proportions consistent",
+  sceneLayout:"keep scene and object positions consistent",
+  noNewChar:"do not add new characters or animals",
+  noExtraLimbs:"do not add extra limbs",
+  noPunctuation:"no question marks or exclamation marks",
+  noSubtitle:"no subtitles or dialogue boxes",
+  noWatermark:"no watermark",
+  noVanish:"characters should not suddenly disappear",
+  noOverlap:"characters should not overlap or merge",
+  onlySpeakerMouth:"only the speaking character's mouth should move",
+  noDeformedHands:"avoid extra fingers or deformed limbs",
+  noFlicker:"avoid background flicker or jitter",
+};
+
+function buildSummary(){
+  const b = state.basic, r = state.refs, s = state.segment;
+  const lines = [];
+  lines.push(`【影片名稱】${b.videoName || '（未填寫）'}`);
+  lines.push(`【用途】${b.videoPurpose || '未指定'}　【工具】${b.aiTool || '未指定'}　【比例】${b.ratio}　【長度】${b.duration ? b.duration + ' 秒' : '未指定'}`);
+  lines.push(`【風格】${b.style || '未指定'}`);
+  lines.push(`【主題】${b.theme || '（未填寫）'}`);
+  if(b.audience) lines.push(`【目標觀眾】${b.audience}`);
+  lines.push('');
+  lines.push(`【角色特徵】${r.charFeatures || '（未填寫，建議補充以維持一致性）'}`);
+  lines.push(`【參考圖片】角色圖 ${r.charImages.length} 張、場景圖 ${r.sceneImages.length} 張、上一段尾幀 ${r.lastFrame ? '已提供' : '未提供'}`);
+  lines.push('');
+  lines.push(`【本段劇情】${s.plot || '（未填寫）'}`);
+  lines.push(`【開始畫面】${s.start || '未指定'}`);
+  lines.push(`【結束畫面】${s.end || '未指定'}`);
+  lines.push(`【出場角色】${s.characters || '未指定'}　【說話角色】${s.speaker || '未指定'}`);
+  lines.push(`【鏡頭方式】${s.camera || '未指定'}`);
+  if(s.keepObjects) lines.push(`【必須保留物件】${s.keepObjects}`);
+  if(s.forbidden) lines.push(`【絕對不能出現】${s.forbidden}`);
+  lines.push('');
+  lines.push(`【分鏡數量】共 ${state.storyboard.length} 個分鏡`);
+  return lines.join('\n');
+}
+
+function buildTimeline(){
+  if(state.storyboard.length === 0) return [];
+  return state.storyboard.map((f, idx)=>({
+    idx: idx+1,
+    time: (f.startSec !== '' ? f.startSec : '?') + '–' + (f.endSec !== '' ? f.endSec : '?') + ' 秒',
+    content: f.content || '（未填寫畫面內容）',
+    action: f.action, expression: f.expression, dialogue: f.dialogue, camera: f.camera
+  }));
+}
+
+function buildZhPrompt(){
+  const b = state.basic, r = state.refs, s = state.segment;
+  const consistency = buildConsistencyList();
+  const parts = [];
+  parts.push(`【影片規格】畫面比例 ${b.ratio}，風格：${b.style || '未指定'}${b.duration ? '，長度約 ' + b.duration + ' 秒' : ''}。`);
+  if(r.charFeatures) parts.push(`【角色設定】${r.charFeatures}`);
+  parts.push(`【場景與劇情】${joinNonEmpty([s.start && '開始畫面：'+s.start, s.plot && '劇情：'+s.plot, s.end && '結束畫面：'+s.end], '；')}`);
+  if(s.characters) parts.push(`【出場角色】${s.characters}`);
+  if(s.actions) parts.push(`【角色動作順序】${s.actions}`);
+  if(s.expressions) parts.push(`【角色表情】${s.expressions}`);
+  if(s.dialogue) parts.push(`【台詞／旁白】${s.dialogue}${s.speaker ? '（說話角色：'+s.speaker+'）' : ''}`);
+  if(s.camera) parts.push(`【鏡頭方式】${s.camera}`);
+  if(s.keepObjects) parts.push(`【必須保留的場景物件】${s.keepObjects}`);
+
+  if(state.storyboard.length){
+    parts.push('【分鏡時間軸】');
+    state.storyboard.forEach((f, idx)=>{
+      const seg = joinNonEmpty([
+        f.content && ('畫面：'+f.content),
+        f.action && ('動作：'+f.action),
+        f.expression && ('表情：'+f.expression),
+        f.dialogue && ('台詞：'+f.dialogue),
+        f.camera && ('鏡頭：'+f.camera),
+      ], '；');
+      parts.push(`第 ${idx+1} 鏡（${f.startSec||'?'}–${f.endSec||'?'} 秒）：${seg || '（尚未填寫細節）'}`);
+    });
+  }
+  if(consistency.length){
+    parts.push('【一致性要求】' + consistency.join('、'));
+  }
+  if(s.forbidden){
+    parts.push(`【禁止內容】${s.forbidden}`);
+  }
+  return parts.join('\n\n');
+}
+
+function buildEnPrompt(){
+  const b = state.basic, r = state.refs, s = state.segment;
+  const parts = [];
+  parts.push(`Video spec: aspect ratio ${b.ratio}, style: ${b.style || 'unspecified'}${b.duration ? ', approx. ' + b.duration + ' seconds' : ''}.`);
+  if(r.charFeatures) parts.push(`Character design: ${r.charFeatures}`);
+  const sceneBits = joinNonEmpty([s.start && ('opening shot: '+s.start), s.plot && ('plot: '+s.plot), s.end && ('closing shot: '+s.end)], '; ');
+  if(sceneBits) parts.push(`Scene & plot: ${sceneBits}`);
+  if(s.characters) parts.push(`Characters present: ${s.characters}`);
+  if(s.actions) parts.push(`Action sequence: ${s.actions}`);
+  if(s.expressions) parts.push(`Facial expressions: ${s.expressions}`);
+  if(s.dialogue) parts.push(`Dialogue/narration: ${s.dialogue}${s.speaker ? ' (speaking character: '+s.speaker+')' : ''}`);
+  if(s.camera) parts.push(`Camera movement: ${s.camera}`);
+  if(s.keepObjects) parts.push(`Objects that must remain in scene: ${s.keepObjects}`);
+
+  if(state.storyboard.length){
+    parts.push('Storyboard timeline:');
+    state.storyboard.forEach((f, idx)=>{
+      const seg = joinNonEmpty([
+        f.content && ('scene: '+f.content),
+        f.action && ('action: '+f.action),
+        f.expression && ('expression: '+f.expression),
+        f.dialogue && ('line: '+f.dialogue),
+        f.camera && ('camera: '+f.camera),
+      ], '; ');
+      parts.push(`Shot ${idx+1} (${f.startSec||'?'}-${f.endSec||'?'}s): ${seg || '(no detail yet)'}`);
+    });
+  }
+  const enConsistency = [];
+  CONSISTENCY_OPTIONS.forEach(opt=>{
+    if(state.consistency.checked[opt.key]) enConsistency.push(EN_MAP[opt.key]);
+  });
+  state.consistency.custom.forEach(c=> enConsistency.push(c));
+  if(enConsistency.length) parts.push('Consistency requirements: ' + enConsistency.join(', ') + '.');
+  if(s.forbidden) parts.push(`Do not include: ${s.forbidden}`);
+  return parts.join('\n\n');
+}
+
+function buildNegativePrompt(){
+  const base = [
+    "text","subtitles","captions","watermark","logo","signature",
+    "extra fingers","deformed hands","mutated limbs","extra limbs",
+    "blurry","low quality","distorted face","asymmetrical face",
+    "flickering background","jittery motion","character morphing",
+    "duplicate characters","overlapping bodies","inconsistent clothing",
+    "inconsistent character design","changing hairstyle","wrong proportions"
+  ];
+  const s = state.segment;
+  const extra = [];
+  if(s.forbidden){
+    s.forbidden.split(/[，,、;；\n]/).map(t=>t.trim()).filter(Boolean).forEach(t=> extra.push(t));
+  }
+  state.consistency.custom.forEach(c=> extra.push(c));
+  return base.concat(extra).join(', ');
+}
+
+function buildChecklist(){
+  const items = [];
+  const r = state.refs;
+  items.push({ok: r.charImages.length>0, text:'已上傳角色參考圖片', warnText:'尚未上傳角色參考圖片，建議補上以提高一致性'});
+  items.push({ok: !!r.charFeatures, text:'已填寫角色不可改變的特徵', warnText:'尚未填寫角色特徵說明'});
+  items.push({ok: r.sceneImages.length>0, text:'已上傳場景參考圖片', warnText:'尚未上傳場景參考圖片'});
+  items.push({ok: !!r.lastFrame, text:'已提供上一段影片的最後一幀，方便銜接', warnText:'若這不是第一段影片，建議提供上一段最後一幀以利銜接'});
+  const checkedCount = Object.values(state.consistency.checked).filter(Boolean).length;
+  items.push({ok: checkedCount>0, text:`已勾選 ${checkedCount} 項一致性限制`, warnText:'尚未勾選任何一致性限制，建議至少勾選「維持角色外觀一致」'});
+  items.push({ok: state.storyboard.length>0, text:`已規劃 ${state.storyboard.length} 個分鏡`, warnText:'尚未規劃任何分鏡'});
+  return items;
+}
+
+function buildFrameSuggestion(){
+  const r = state.refs;
+  const lines = [];
+  if(r.lastFrame){
+    lines.push('建議首幀：直接沿用「上一段影片的最後一幀」，讓畫面無縫銜接。');
+  } else if(state.segment.start){
+    lines.push('建議首幀：依照你填寫的「開始畫面」描述產生對應畫面：' + state.segment.start);
+  } else {
+    lines.push('建議首幀：目前尚未提供開始畫面描述，建議先補充，避免每次生成畫面不一致。');
+  }
+  if(state.segment.end){
+    lines.push('建議尾幀：依照「結束畫面」描述產生，並將此張畫面保存下來，作為下一段影片的首幀參考：' + state.segment.end);
+  } else if(state.storyboard.length){
+    const last = state.storyboard[state.storyboard.length-1];
+    lines.push('建議尾幀：以最後一個分鏡的「尾幀狀態」為準：' + (last.lastFrame || '（尚未填寫，建議補充）'));
+  } else {
+    lines.push('建議尾幀：目前尚未提供結束畫面描述，建議先補充。');
+  }
+  lines.push('小提醒：把「尾幀」畫面另存下來，下一段影片開始時上傳為「上一段影片的最後一幀」，可大幅提升角色與場景的連貫性。');
+  return lines;
+}
+
+function buildSplitSuggestion(){
+  const dur = parseFloat(state.basic.duration);
+  const frameCount = state.storyboard.length;
+  const lines = [];
+  let needSplit = false;
+  if(!isNaN(dur) && dur > 15){
+    needSplit = true;
+    lines.push(`影片預計長度為 ${dur} 秒，多數 AI 影片工具單次生成建議控制在 5–10 秒內，建議拆成約 ${Math.ceil(dur/8)} 段生成。`);
+  }
+  if(frameCount > 4){
+    needSplit = true;
+    lines.push(`目前規劃了 ${frameCount} 個分鏡，動作與鏡頭變化較多，建議依分鏡分批生成，每 2–3 個分鏡合成一段，降低單次生成的複雜度。`);
+  }
+  if(!needSplit){
+    lines.push('目前的長度與分鏡數量適合一次生成，暫不需要拆分。若生成結果畫面跳動或角色跑掉，再考慮拆成多段。');
+  }
+  lines.push('拆段生成時，每一段結束都建議保留最後一幀畫面，作為下一段的首幀參考，維持角色與場景一致。');
+  return {needSplit, lines};
+}
+
+function renderOutput(){
+  const body = $('#outputBody');
+  body.innerHTML = '';
+
+  const summary = buildSummary();
+  const timeline = buildTimeline();
+  const zhPrompt = buildZhPrompt();
+  const enPrompt = buildEnPrompt();
+  const negPrompt = buildNegativePrompt();
+  const checklist = buildChecklist();
+  const frameSuggestion = buildFrameSuggestion();
+  const splitSuggestion = buildSplitSuggestion();
+
+  // 1. 摘要
+  body.appendChild(makeOutputBlock('1. 影片執行摘要', summary, {plain:true}));
+
+  // 2. 分鏡時間軸
+  const tlBlock = document.createElement('div');
+  tlBlock.className = 'output-block';
+  tlBlock.innerHTML = `<div class="ob-head"><h3>2. 分鏡時間軸</h3></div>`;
+  if(timeline.length){
+    const track = document.createElement('div');
+    track.className = 'timeline-track';
+    timeline.forEach(seg=>{
+      const el = document.createElement('div');
+      el.className = 'timeline-seg';
+      el.innerHTML = `<b>#${seg.idx}</b><div class="t">${seg.time}</div>${escapeHtml(seg.content).slice(0,60)}`;
+      track.appendChild(el);
+    });
+    tlBlock.appendChild(track);
+  } else {
+    tlBlock.innerHTML += `<div class="empty-hint">尚未新增分鏡</div>`;
+  }
+  body.appendChild(tlBlock);
+
+  // 3. 中文提示詞
+  body.appendChild(makeOutputBlock('3. 完整中文生成提示詞', zhPrompt, {copy:true}));
+  // 4. 英文提示詞
+  body.appendChild(makeOutputBlock('4. 完整英文生成提示詞', enPrompt, {copy:true}));
+  // 5. Negative prompt
+  body.appendChild(makeOutputBlock('5. Negative Prompt（負向提示詞）', negPrompt, {copy:true, neg:true}));
+
+  // 6. 一致性檢核表
+  const clBlock = document.createElement('div');
+  clBlock.className = 'output-block good';
+  clBlock.innerHTML = `<div class="ob-head"><h3>6. 角色一致性檢核表</h3></div>`;
+  const ul = document.createElement('ul');
+  ul.className = 'checklist';
+  checklist.forEach(item=>{
+    const li = document.createElement('li');
+    li.className = item.ok ? 'ok' : 'warn';
+    li.textContent = item.ok ? item.text : item.warnText;
+    ul.appendChild(li);
+  });
+  clBlock.appendChild(ul);
+  body.appendChild(clBlock);
+
+  // 7. 首尾幀建議
+  body.appendChild(makeOutputBlock('7. 首幀與尾幀建議', frameSuggestion.join('\n\n'), {plain:true}));
+
+  // 8. 拆段建議
+  const splitText = (splitSuggestion.needSplit ? '⚠️ 建議拆成多段生成\n\n' : '✅ 可一次生成\n\n') + splitSuggestion.lines.join('\n\n');
+  body.appendChild(makeOutputBlock('8. 影片拆段建議', splitText, {plain:true}));
+
+  $('#outputCard').classList.add('open');
+  $('#outputCard').scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function makeOutputBlock(title, text, opts){
+  opts = opts || {};
+  const block = document.createElement('div');
+  block.className = 'output-block' + (opts.neg ? ' neg' : '');
+  const head = document.createElement('div');
+  head.className = 'ob-head';
+  head.innerHTML = `<h3>${title}</h3><span class="copied-flag">已複製 ✓</span>`;
+  if(opts.copy){
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-sm';
+    btn.textContent = '📋 一鍵複製';
+    btn.addEventListener('click', ()=>{
+      copyText(text);
+      const flag = $('.copied-flag', head);
+      flag.classList.add('show');
+      setTimeout(()=> flag.classList.remove('show'), 1600);
+    });
+    head.appendChild(btn);
+  }
+  block.appendChild(head);
+  const pre = document.createElement('pre');
+  pre.textContent = text;
+  block.appendChild(pre);
+  return block;
+}
+
+function copyText(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=> showToast('已複製到剪貼簿')).catch(()=> fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+}
+function fallbackCopy(text){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try{ document.execCommand('copy'); showToast('已複製到剪貼簿'); }catch(e){ showToast('複製失敗，請手動選取文字'); }
+  document.body.removeChild(ta);
+}
+
+$('#btnGenerate').addEventListener('click', ()=>{
+  if(!validate()) return;
+  renderOutput();
+  saveState(true);
+});
+
+/* ============================================================
+   儲存 / 讀取 / 匯出 / 清除 / 範例
+   ============================================================ */
+function collectFormIntoState(){
+  // basic
+  basicFields.forEach(id=>{ state.basic[id] = $('#'+id).value; });
+  const ratioEl = document.querySelector('input[name=ratio]:checked');
+  state.basic.ratio = ratioEl ? ratioEl.value : '16:9';
+  // segment
+  Object.keys(segMap).forEach(id=>{ state.segment[segMap[id]] = $('#'+id).value; });
+  state.refs.charFeatures = $('#charFeatures').value;
+}
+
+function applyStateToForm(){
+  basicFields.forEach(id=>{ $('#'+id).value = state.basic[id] || ''; });
+  const ratioInput = document.querySelector(`input[name=ratio][value="${state.basic.ratio}"]`);
+  if(ratioInput) ratioInput.checked = true;
+  Object.keys(segMap).forEach(id=>{ $('#'+id).value = state.segment[segMap[id]] || ''; });
+  $('#charFeatures').value = state.refs.charFeatures || '';
+  refreshRefsUI();
+  renderConsistencyGrid();
+  renderCustomLimits();
+  renderStoryboard();
+}
+
+function saveState(silent){
+  collectFormIntoState();
+  try{
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if(!silent) showToast('已儲存到瀏覽器');
+  }catch(e){
+    showToast('儲存失敗：資料量可能過大（圖片太多），請減少圖片數量');
+  }
+}
+
+$('#btnSaveNow').addEventListener('click', ()=> saveState(false));
+
+$('#btnLoadLast').addEventListener('click', ()=>{
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(!raw){ showToast('目前沒有已儲存的內容'); return; }
+  try{
+    const loaded = JSON.parse(raw);
+    state = Object.assign(defaultState(), loaded);
+    applyStateToForm();
+    showToast('已讀取上次儲存的內容');
+  }catch(e){
+    showToast('讀取失敗，儲存的資料可能已損毀');
+  }
+});
+
+// 頁面載入時自動嘗試讀取（若無資料則維持空白）
+window.addEventListener('DOMContentLoaded', ()=>{
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(raw){
+    try{
+      const loaded = JSON.parse(raw);
+      state = Object.assign(defaultState(), loaded);
+      applyStateToForm();
+    }catch(e){ /* ignore corrupted data */ }
+  } else {
+    renderStoryboard();
+  }
+});
+
+$('#btnClearAll').addEventListener('click', ()=>{
+  if(!confirm('確定要清除全部資料嗎？此動作無法復原。')) return;
+  localStorage.removeItem(STORAGE_KEY);
+  state = defaultState();
+  frameSeq = 1;
+  applyStateToForm();
+  $('#outputBody').innerHTML = '<div class="empty-hint">尚未產生內容，請填寫上方表單後按「產生影片規劃」。</div>';
+  showToast('已清除全部資料');
+});
+
+$('#btnExportTxt').addEventListener('click', ()=>{
+  collectFormIntoState();
+  const hasOutput = $('#outputBody').querySelector('pre');
+  let content = '';
+  if(hasOutput){
+    content += buildSummary() + '\n\n';
+    content += '--- 分鏡時間軸 ---\n';
+    buildTimeline().forEach(seg=>{
+      content += `第${seg.idx}鏡（${seg.time}）：${seg.content}\n`;
+    });
+    content += '\n--- 完整中文生成提示詞 ---\n' + buildZhPrompt() + '\n\n';
+    content += '--- 完整英文生成提示詞 ---\n' + buildEnPrompt() + '\n\n';
+    content += '--- Negative Prompt ---\n' + buildNegativePrompt() + '\n\n';
+    content += '--- 角色一致性檢核表 ---\n';
+    buildChecklist().forEach(i=>{ content += (i.ok ? '[✓] ' + i.text : '[!] ' + i.warnText) + '\n'; });
+    content += '\n--- 首幀與尾幀建議 ---\n' + buildFrameSuggestion().join('\n') + '\n\n';
+    const sp = buildSplitSuggestion();
+    content += '--- 影片拆段建議 ---\n' + (sp.needSplit ? '建議拆成多段生成\n' : '可一次生成\n') + sp.lines.join('\n');
+  } else {
+    content = buildSummary() + '\n\n（尚未按下「產生影片規劃」，此檔案僅包含目前已填寫的基本資料摘要）';
+  }
+  const blob = new Blob([content], {type:'text/plain;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const name = (state.basic.videoName || 'ai-video-plan').replace(/[\\/:*?"<>|]/g,'_');
+  a.href = url;
+  a.download = `${name}_影片規劃.txt`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('已匯出文字檔');
+});
+
+/* ============================================================
+   範例資料
+   ============================================================ */
+function loadSample(){
+  state = defaultState();
+  state.basic = {
+    videoName:'森林小狐狸的冒險',
+    videoPurpose:'社群短影音',
+    aiTool:'Veo',
+    ratio:'9:16',
+    duration:'24',
+    style:'溫暖手繪水彩風、日系繪本感',
+    theme:'一隻好奇的小狐狸在森林裡發現一顆會發光的種子，決定跟著光走去探險。',
+    audience:'親子家庭、喜歡療癒系動畫的觀眾'
+  };
+  state.refs.charFeatures = '小狐狸：橘紅色毛髮、白色胸口、尾巴尖端是白色、脖子上戴著一條藍色小圍巾、眼睛是琥珀色，體型嬌小圓潤。';
+  state.segment = {
+    start:'夜晚的森林，月光灑落在草地上，小狐狸從樹叢後探出頭。',
+    plot:'小狐狸發現地上有一顆發著微光的種子，好奇地用爪子輕輕碰了碰，種子突然浮起來，緩緩往森林深處飄去，小狐狸決定跟上去。',
+    end:'小狐狸站在森林深處的空地上，抬頭看著發光種子飛向夜空中的星星，露出驚喜的表情。',
+    characters:'小狐狸',
+    actions:'1. 從樹叢探頭張望 2. 走近發光種子 3. 用爪子輕碰種子 4. 種子浮起，小狐狸驚訝後退一步 5. 跟著種子往前跑',
+    expressions:'好奇 → 驚訝 → 興奮期待',
+    dialogue:'（旁白）在一個月光很亮的夜晚，小狐狸遇見了一顆會發光的種子。',
+    speaker:'旁白（不需要角色動嘴）',
+    camera:'鏡頭從小狐狸的視角緩慢推近種子，種子浮起時鏡頭跟隨上移',
+    keepObjects:'發光種子必須全程保持在畫面中，直到片尾飛向天空',
+    forbidden:'不能出現其他動物、不能出現任何文字或標語、不能出現現代建築物'
+  };
+  ['appearance','outfit','sceneLayout','noNewChar','noSubtitle','noWatermark','noDeformedHands','onlySpeakerMouth'].forEach(k=>{
+    state.consistency.checked[k] = true;
+  });
+  state.consistency.custom = ['發光種子的顏色需維持淡黃綠色，不可變色'];
+  state.storyboard = [
+    Object.assign(newFrame(), {
+      startSec:'0', endSec:'6',
+      content:'夜晚森林，小狐狸從樹叢後探出頭張望',
+      action:'從樹叢中探出頭，左右張望',
+      expression:'好奇、眼睛睜大',
+      dialogue:'（旁白）在一個月光很亮的夜晚……',
+      camera:'固定鏡頭，微微仰角',
+      firstFrame:'樹叢遮住半張臉，只露出眼睛',
+      lastFrame:'完全探出頭，望向畫面右側光源'
+    }),
+    Object.assign(newFrame(), {
+      startSec:'6', endSec:'14',
+      content:'小狐狸走近發光種子並用爪子輕碰',
+      action:'緩步走向種子，伸出前爪輕碰',
+      expression:'專注、好奇',
+      dialogue:'',
+      camera:'緩慢推近，聚焦種子與狐狸爪子',
+      firstFrame:'狐狸站在種子前方約一步距離',
+      lastFrame:'爪子碰到種子瞬間，種子開始發亮'
+    }),
+    Object.assign(newFrame(), {
+      startSec:'14', endSec:'24',
+      content:'種子浮起，小狐狸驚訝後跟著追去，最後在空地抬頭看著種子飛向星空',
+      action:'後退一步 → 追上去 → 停下抬頭仰望',
+      expression:'驚訝 → 興奮 → 驚喜微笑',
+      dialogue:'',
+      camera:'跟拍後拉遠，最後定鏡於仰角廣角',
+      firstFrame:'種子剛浮起，狐狸後退瞪大眼睛',
+      lastFrame:'狐狸站在空地仰望，種子化為星光'
+    })
+  ];
+  applyStateToForm();
+  $all('.card').forEach(c=> c.classList.add('open'));
+  showToast('已載入範例資料');
+}
+$('#btnLoadSample').addEventListener('click', ()=>{
+  if(state.basic.videoName || state.storyboard.length){
+    if(!confirm('載入範例會覆蓋目前已填寫的內容，確定要繼續嗎？')) return;
+  }
+  loadSample();
+});
+
+})();
+</script>
+</body>
+</html>
